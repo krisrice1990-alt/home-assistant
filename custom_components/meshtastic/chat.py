@@ -413,12 +413,23 @@ class MeshtasticChat:
     def _find_message(
         self, conversation: str, *, message_id: str | None = None, packet_id: int | None = None
     ) -> dict[str, Any] | None:
-        for message in reversed(self._conversations.get(conversation, [])):
-            if (message_id is not None and message["id"] == message_id) or (
-                packet_id is not None and message.get("packet_id") == packet_id
-            ):
-                return message
-        return None
+        if message_id is not None:
+            for message in reversed(self._conversations.get(conversation, [])):
+                if message["id"] == message_id:
+                    return message
+            return None
+        if packet_id is None:
+            return None
+        # A reply carries only the numeric packet id, which different senders
+        # can reuse (a late Store & Forward replay can land after a live
+        # message with the same id). Only quote when every match is the same
+        # message; an ambiguous id must not be shown as a definite match.
+        matches = [m for m in self._conversations.get(conversation, []) if m.get("packet_id") == packet_id]
+        if not matches:
+            return None
+        if len({(m.get("from"), m.get("text")) for m in matches}) > 1:
+            return None
+        return matches[-1]
 
     @staticmethod
     def _reply_preview(message: Mapping[str, Any] | None) -> dict[str, Any] | None:

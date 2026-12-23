@@ -1214,6 +1214,35 @@ async def test_received_reply_is_linked_to_the_quoted_message(hass: HomeAssistan
     assert unknown["reply_preview"] is None
 
 
+async def test_received_reply_to_ambiguous_packet_id_has_no_quote(hass: HomeAssistant, chat_setup: ChatSetup) -> None:
+    entry, chat, _ = chat_setup
+    # Anna's live message, then a late replay from another sender reusing the
+    # same packet id: both rows are kept, so a reply to that id is ambiguous.
+    for sender, message_id, text, reply_id in (
+        (ANNA, 7001, "live question", None),
+        (RELAY, 7001, "replayed question", None),
+        (RELAY, 7002, "agreed", 7001),
+    ):
+        hass.bus.async_fire(
+            EVENT_MESHTASTIC_API_TEXT_MESSAGE,
+            {
+                "config_entry_id": entry.entry_id,
+                "message_id": message_id,
+                "data": {
+                    "from": sender,
+                    "to": {"node": None, "channel": 1},
+                    "message": text,
+                    "reply_id": reply_id,
+                },
+            },
+        )
+    await hass.async_block_till_done()
+    live, replay, reply = chat.history("channel:1")
+    assert (live["text"], replay["text"]) == ("live question", "replayed question")
+    assert reply["reply_to"] == 7001
+    assert reply["reply_preview"] is None
+
+
 async def test_websocket_send_a_reply(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, chat_setup: ChatSetup
 ) -> None:
